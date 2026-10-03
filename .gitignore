@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+config/local*.yaml
+
+# Datasets and captures (too large for GitHub; share via Drive/OneDrive)
+data/raw/
+datasets/
+*.pcap
+*.pcapng
+*.csv.gz
+*.parquet
+
+# Snort output and runtime logs
+logs/
+*.log
+alert_json.txt
+alert_fast.txt
+snort.u2.*
+
+# Honeypot captures (may contain real attacker IPs/payloads)
+honeypot_logs/
+captures/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+data/
+*.db
