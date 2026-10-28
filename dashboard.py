@@ -383,8 +383,16 @@ def page_investigate(alerts, auth, net):
     # Campaign subnets first (they are the most important leads), then single IPs by activity.
     subnets = [s for s in activity.index if is_subnet(s)]
     singles = [s for s in activity.index if not is_subnet(s)]
+
+    def events_for(src):
+        """A campaign's count is the activity of every member IP, not just the campaign alert."""
+        if not is_subnet(src):
+            return int(activity[src])
+        return int(activity[[s for s in singles if in_network(pd.Series([s]), src).iloc[0]]].sum()
+                   + activity[src])
+
     target = st.selectbox("Source (campaigns first, then most active IPs)", subnets + singles,
-                          format_func=lambda x: f"{ip_tag(x)}  ({activity[x]} events)")
+                          format_func=lambda x: f"{ip_tag(x)}  ({events_for(x)} events)")
 
     if is_subnet(target):
         # A campaign: everything from any IP inside the subnet, plus the campaign alert itself.
@@ -513,6 +521,8 @@ def page_topology(alerts, net):
                          hoverinfo="none", showlegend=False)]
 
     def role(n):
+        if n in PLATFORM_IPS:
+            return "Target (receives traffic)"   # our own sensor is never drawn as an attacker
         if n in TEST_IPS:
             return "Our test traffic"
         if n in flagged:
