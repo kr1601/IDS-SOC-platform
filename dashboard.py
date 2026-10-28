@@ -1,13 +1,19 @@
 """IDS dashboard - the analyst's screen.  Run:  streamlit run dashboard.py
 
 Pages
-  Overview     headline numbers, alerts over time, severity mix, top attackers, honeypot intel
+  Overview     headline numbers, alerts over time, severity mix, top attackers, escalations, honeypot intel
   Alerts       triage queue: filter, inspect (incl. raw Snort JSON), set status
-  Investigate  everything one IP did: alerts, credentials, ports, activity timeline
+  Investigate  everything one IP (or one campaign subnet) did: alerts, credentials, ports, timeline
   Topology     who talked to whom (capped to the most active sources)
 
 Sidebar filters (time range, sensor, engine) apply to every page.
+
+Address classes (shared with engine.py so both use one definition):
+  PLATFORM_IPS  our own VM and Azure infrastructure: hidden from attacker stats and topology
+  TEST_IPS      our own attack simulations: shown, but tagged "(test)" and kept out of attacker counts
+  x.x.x.0/24    a campaign subnet raised by the correlation engine: Investigate shows every member IP
 """
+import ipaddress
 import json
 import math
 import threading
@@ -20,6 +26,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import db
+from engine import PLATFORM_IPS, TEST_IPS
 
 st.set_page_config(page_title="IDS Dashboard", page_icon="🛡️", layout="wide")
 
@@ -27,10 +34,12 @@ st.set_page_config(page_title="IDS Dashboard", page_icon="🛡️", layout="wide
 SEVERITIES = ["critical", "high", "medium", "low"]
 # Severity is a status scale: fixed colors, always shown with its label (never color alone).
 SEVERITY_COLORS = {"critical": "#d03b3b", "high": "#ec835a", "medium": "#fab219", "low": "#8a8984"}
-ENGINES = ["signature", "behavioral", "snort"]
-ENGINE_COLORS = {"signature": "#2a78d6", "behavioral": "#eb6834", "snort": "#1baf7a"}
+ENGINES = ["signature", "behavioral", "snort", "correlation"]
+ENGINE_COLORS = {"signature": "#2a78d6", "behavioral": "#eb6834", "snort": "#1baf7a",
+                 "correlation": "#9b59d0"}
 STATUSES = ["new", "investigating", "closed"]
-FLAGGED_COLOR, NORMAL_COLOR = "#d03b3b", "#2a78d6"
+FLAGGED_COLOR, NORMAL_COLOR, TEST_COLOR = "#d03b3b", "#2a78d6", "#fab219"
+TARGET_COLOR = "#8a8984"
 
 TIME_RANGES = {  # label -> (seconds back, bucket size for time charts)
     "Last 15 minutes": (15 * 60, "1min"),
@@ -41,6 +50,38 @@ TIME_RANGES = {  # label -> (seconds back, bucket size for time charts)
 }
 ROW_LIMIT = 50_000  # safety cap per table so a busy live sensor can't freeze the page
 LOCAL_TZ = datetime.now().astimezone().tzinfo
+TZ_NAME = datetime.now().astimezone().tzname()   # e.g. CDT or UTC, shown on every page
+
+
+# ---------------- address helpers ----------------
+def is_subnet(src):
+    return isinstance(src, str) and "/" in src
+
+
+def is_attacker(src):
+    """A real external attacker: not our platform, not our own tests, not a campaign subnet."""
+    return isinstance(src, str) and src not in PLATFORM_IPS and src not in TEST_IPS and not is_subnet(src)
+
+
+def in_network(series, cidr):
+    """Boolean mask: which addresses in `series` fall inside `cidr`."""
+    net = ipaddress.ip_network(cidr, strict=False)
+
+    def check(v):
+        try:
+            return ipaddress.ip_address(v) in net
+        except (TypeError, ValueError):
+            return False
+    return series.apply(check)
+
+
+def ip_tag(src):
+    """Display label: marks our test traffic and campaign subnets."""
+    if src in TEST_IPS:
+        return f"{src} (test)"
+    if is_subnet(src):
+        return f"{src} (campaign)"
+    return src
 
 
 # ---------------- data access ----------------
@@ -83,7 +124,7 @@ def load(table, since, sensors):
 
 
 def infer_engine(row):
-    """Alerts written before Step 2 have no engine value: derive it from the rule name."""
+    """Alerts written before engine labels existed have no engine value: derive it from the rule name."""
     if isinstance(row["engine"], str) and row["engine"]:
         return row["engine"]
     rule = row["rule"] or ""
@@ -125,6 +166,9 @@ def sev_label(s):
     return {"critical": "🟥 CRITICAL", "high": "🟧 HIGH", "medium": "🟨 MEDIUM", "low": "⬜ LOW"}.get(s, s)
 
 
+TIME_COL = st.column_config.DatetimeColumn(f"Time ({TZ_NAME})", format="MMM D, HH:mm:ss")
+
+
 # ---------------- sidebar ----------------
 st.sidebar.title("🛡️ IDS Platform")
 page = st.sidebar.radio("View", ["Overview", "Alerts", "Investigate", "Topology"])
@@ -139,7 +183,10 @@ sensors = st.sidebar.multiselect("Sensor", sorted(known_sensors), default=sorted
                                  help="local = laptop demo, live = Azure VM")
 engines = st.sidebar.multiselect("Detection engine", ENGINES, default=ENGINES,
                                  help="signature = known-bad indicators, behavioral = patterns over time, "
-                                      "snort = network IDS rules")
+                                      "snort = network IDS rules, correlation = escalations built on the "
+                                      "others (multi-engine agreement, coordinated campaigns)")
+hide_tests = st.sidebar.toggle("Hide my test traffic", value=False,
+                               help=f"Hides alerts and events from our own simulations: {', '.join(sorted(TEST_IPS))}")
 
 st.sidebar.divider()
 auto = st.sidebar.toggle("Auto-refresh", value=False)
@@ -147,6 +194,7 @@ interval = st.sidebar.select_slider("Every", options=[5, 10, 30, 60], value=10,
                                     format_func=lambda s: f"{s}s", disabled=not auto)
 if st.sidebar.button("Refresh now", width="stretch"):
     st.rerun()
+st.sidebar.caption(f"All times in {TZ_NAME}")
 
 
 def since_epoch():
@@ -156,15 +204,20 @@ def since_epoch():
 # ---------------- pages ----------------
 def page_overview(alerts, auth, net):
     st.title("Security Overview")
-    st.caption(f"{range_label} · sensors: {', '.join(sensors) or 'none'}")
+    st.caption(f"{range_label} · sensors: {', '.join(sensors) or 'none'} · times in {TZ_NAME}")
 
     open_alerts = alerts[alerts["status"] != "closed"]
-    c1, c2, c3, c4, c5 = st.columns(5)
+    attackers = alerts["src"][alerts["src"].apply(is_attacker)]
+    escalations = alerts[alerts["engine"] == "correlation"]
+
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
     c1.metric("Alerts", len(alerts))
     c2.metric("Critical + high", int(alerts["severity"].isin(["critical", "high"]).sum()))
     c3.metric("Open (not closed)", len(open_alerts))
-    c4.metric("Attacker IPs", alerts["src"].nunique())
-    c5.metric("Login attempts", len(auth))
+    c4.metric("Attacker IPs", attackers.nunique(), help="External sources only: excludes our platform, "
+                                                        "our test traffic, and campaign subnets")
+    c5.metric("Campaigns", int((escalations["rule"] == "Coordinated Campaign").sum()))
+    c6.metric("Login attempts", len(auth))
 
     if alerts.empty:
         st.info("No alerts in this range. Locally: run `py attack.py all`, then `py engine.py --once`.")
@@ -195,17 +248,32 @@ def page_overview(alerts, auth, net):
         fig.update_yaxes(categoryorder="array", categoryarray=[s.upper() for s in SEVERITIES][::-1])
         st.plotly_chart(style(fig, 280), width="stretch")
     with right:
-        top = alerts.groupby("src").agg(alerts=("id", "count"),
-                                        worst=("severity", lambda s: min(s, key=SEVERITIES.index)))
-        top = top.sort_values("alerts", ascending=False).head(10).reset_index()
+        real = alerts[alerts["src"].apply(is_attacker)]
         st.markdown("**Top 10 attacker IPs**")
-        fig = px.bar(top, x="alerts", y="src", orientation="h", text="alerts",
-                     labels={"src": "", "alerts": "Alerts", "worst": "Worst severity"},
-                     hover_data={"worst": True})
-        fig.update_traces(marker_color=NORMAL_COLOR)
-        outside_labels(fig)
-        fig.update_yaxes(categoryorder="total ascending")
-        st.plotly_chart(style(fig, 280), width="stretch")
+        if real.empty:
+            st.caption("No external attackers in this range.")
+        else:
+            top = real.groupby("src").agg(alerts=("id", "count"),
+                                          worst=("severity", lambda s: min(s, key=SEVERITIES.index)))
+            top = top.sort_values("alerts", ascending=False).head(10).reset_index()
+            fig = px.bar(top, x="alerts", y="src", orientation="h", text="alerts",
+                         labels={"src": "", "alerts": "Alerts", "worst": "Worst severity"},
+                         hover_data={"worst": True})
+            fig.update_traces(marker_color=NORMAL_COLOR)
+            outside_labels(fig)
+            fig.update_yaxes(categoryorder="total ascending")
+            st.plotly_chart(style(fig, 280), width="stretch")
+
+    st.subheader("Escalations")
+    if escalations.empty:
+        st.caption("No correlated attacks or coordinated campaigns in this range.")
+    else:
+        e = escalations[["id", "time", "severity", "rule", "src", "status", "description"]].copy()
+        e["severity"] = e["severity"].map(sev_label)
+        st.dataframe(e, hide_index=True, width="stretch", column_config={
+            "id": st.column_config.NumberColumn("ID", width="small"), "time": TIME_COL,
+            "severity": "Severity", "rule": "Escalation", "src": "Source / subnet",
+            "status": "Status", "description": "Evidence"})
 
     st.subheader("Honeypot intelligence")
     a, b, c = st.columns(3)
@@ -268,13 +336,14 @@ def page_alerts(alerts):
     st.caption(f"{len(view)} alert{'s' if len(view) != 1 else ''} · click a row for details")
     table = view[["id", "time", "severity", "rule", "src", "engine", "sensor", "status", "description"]].copy()
     table["severity"] = table["severity"].map(sev_label)
+    table["src"] = table["src"].map(ip_tag)
     event = st.dataframe(
         table, hide_index=True, width="stretch", height=420,
         on_select="rerun", selection_mode="single-row", key="alert_table",
         column_config={
             "id": st.column_config.NumberColumn("ID", width="small"),
-            "time": st.column_config.DatetimeColumn("Time", format="MMM D, HH:mm:ss"),
-            "severity": "Severity", "rule": "Rule", "src": "Source IP", "engine": "Engine",
+            "time": TIME_COL,
+            "severity": "Severity", "rule": "Rule", "src": "Source", "engine": "Engine",
             "sensor": "Sensor", "status": "Status", "description": "Description",
         },
     )
@@ -285,11 +354,13 @@ def page_alerts(alerts):
         st.subheader(f"Alert #{a['id']}: {a['rule']}")
         d1, d2, d3, d4 = st.columns(4)
         d1.metric("Severity", a["severity"].upper())
-        d2.metric("Source", a["src"])
+        d2.metric("Source", ip_tag(a["src"]))
         port = "" if pd.isna(a["dport"]) or int(a["dport"]) == 0 else f":{int(a['dport'])}"
         d3.metric("Destination", f"{a['dst'] or '-'}{port}")
         d4.metric("Engine / sensor", f"{a['engine']} / {a['sensor']}")
         st.write(a["description"])
+        if is_subnet(a["src"]):
+            st.caption("Campaign alert: open **Investigate** and pick this subnet to see every member IP.")
         if isinstance(a["raw"], str) and a["raw"]:
             st.caption("Raw Snort event")
             try:
@@ -301,23 +372,45 @@ def page_alerts(alerts):
 
 
 def page_investigate(alerts, auth, net):
-    st.title("Investigate an IP")
+    st.title("Investigate an IP or campaign")
     show_flash()
-    activity = pd.concat([alerts["src"], auth["src"], net["src"]]).dropna().value_counts()
+    activity = (pd.concat([alerts["src"], auth["src"], net["src"]]).dropna()
+                .loc[lambda s: ~s.isin(PLATFORM_IPS)].value_counts())
     if activity.empty:
         st.info("No activity in this range.")
         return
 
-    ip = st.selectbox("Source IP (most active first)", activity.index.tolist(),
-                      format_func=lambda x: f"{x}  ({activity[x]} events)")
-    ip_alerts, ip_auth, ip_net = alerts[alerts["src"] == ip], auth[auth["src"] == ip], net[net["src"] == ip]
+    # Campaign subnets first (they are the most important leads), then single IPs by activity.
+    subnets = [s for s in activity.index if is_subnet(s)]
+    singles = [s for s in activity.index if not is_subnet(s)]
+    target = st.selectbox("Source (campaigns first, then most active IPs)", subnets + singles,
+                          format_func=lambda x: f"{ip_tag(x)}  ({activity[x]} events)")
+
+    if is_subnet(target):
+        # A campaign: everything from any IP inside the subnet, plus the campaign alert itself.
+        ip_alerts = alerts[(alerts["src"] == target) | in_network(alerts["src"], target)]
+        ip_auth = auth[in_network(auth["src"], target)]
+        ip_net = net[in_network(net["src"], target)]
+        members = pd.concat([ip_alerts["src"], ip_auth["src"], ip_net["src"]])
+        members = members[members != target].value_counts()
+        st.caption(f"Coordinated campaign: {len(members)} member IPs from {target} in this range")
+    else:
+        ip_alerts, ip_auth, ip_net = alerts[alerts["src"] == target], auth[auth["src"] == target], net[net["src"] == target]
+        members = None
+        if target in TEST_IPS:
+            st.caption("This is our own test traffic (attack simulations), not a real attacker.")
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Alerts", len(ip_alerts))
     c2.metric("Login attempts", len(ip_auth))
     c3.metric("Network events", len(ip_net))
     seen = pd.concat([ip_alerts["time"], ip_auth["time"], ip_net["time"]])
-    c4.metric("First seen", f"{seen.min():%b %d %H:%M}" if not seen.empty else "-")
+    c4.metric(f"First seen ({TZ_NAME})", f"{seen.min():%b %d %H:%M}" if not seen.empty else "-")
+
+    if members is not None and not members.empty:
+        st.subheader("Member IPs")
+        st.dataframe(members.rename_axis("ip").reset_index(name="events"), hide_index=True,
+                     width="stretch", column_config={"ip": "IP", "events": "Events"})
 
     # Activity timeline: one axis (event count), one series per event type
     tl = pd.concat([
@@ -327,7 +420,7 @@ def page_investigate(alerts, auth, net):
     ])
     if not tl.empty:
         tl = tl.assign(bucket=tl["time"].dt.floor(bucket)).groupby(["bucket", "kind"]).size().reset_index(name="events")
-        st.markdown(f"**Activity from {ip}**")
+        st.markdown(f"**Activity from {target}**")
         fig = px.bar(tl, x="bucket", y="events", color="kind",
                      color_discrete_map={"login attempt": "#2a78d6", "network event": "#1baf7a",
                                          "alert": "#eb6834"},
@@ -338,15 +431,14 @@ def page_investigate(alerts, auth, net):
 
     st.subheader("Alerts")
     if ip_alerts.empty:
-        st.caption("No alerts for this IP.")
+        st.caption("No alerts for this source.")
     else:
-        t = ip_alerts[["id", "time", "severity", "rule", "engine", "status", "description"]].copy()
+        t = ip_alerts[["id", "time", "severity", "rule", "src", "engine", "status", "description"]].copy()
         t["severity"] = t["severity"].map(sev_label)
         st.dataframe(t, hide_index=True, width="stretch", column_config={
-            "id": st.column_config.NumberColumn("ID", width="small"),
-            "time": st.column_config.DatetimeColumn("Time", format="MMM D, HH:mm:ss"),
-            "severity": "Severity", "rule": "Rule", "engine": "Engine", "status": "Status",
-            "description": "Description"})
+            "id": st.column_config.NumberColumn("ID", width="small"), "time": TIME_COL,
+            "severity": "Severity", "rule": "Rule", "src": "Source", "engine": "Engine",
+            "status": "Status", "description": "Description"})
         status_controls(ip_alerts, "investigate")
 
     left, right = st.columns(2)
@@ -368,9 +460,6 @@ def page_investigate(alerts, auth, net):
                          column_config={"dst": "Destination",
                                         "dport": st.column_config.NumberColumn("Port", format="%d"),
                                         "hits": "Hits"})
-
-
-TARGET_COLOR = "#8a8984"
 
 
 def component_layout(g):
@@ -399,6 +488,10 @@ def component_layout(g):
 
 def page_topology(alerts, net):
     st.title("Network Topology")
+    # Our own platform traffic (VM -> Azure WireServer, metadata service) is not part of the threat picture.
+    # The VM (172.16.0.4) stays as a target node; only its own outbound traffic is dropped.
+    infra = PLATFORM_IPS - {"172.16.0.4"}
+    net = net[~net["src"].isin(PLATFORM_IPS) & ~net["dst"].isin(infra)]
     if net.empty:
         st.info("No network traffic in this range. Locally: `py attack.py all`.")
         return
@@ -420,12 +513,15 @@ def page_topology(alerts, net):
                          hoverinfo="none", showlegend=False)]
 
     def role(n):
+        if n in TEST_IPS:
+            return "Our test traffic"
         if n in flagged:
             return "Attacker (has alerts)"
         return "Source (no alerts)" if n in sources else "Target (receives traffic)"
 
     label_all = g.number_of_nodes() <= 12
     groups = [("Attacker (has alerts)", FLAGGED_COLOR, "circle"),
+              ("Our test traffic", TEST_COLOR, "square"),
               ("Source (no alerts)", NORMAL_COLOR, "circle"),
               ("Target (receives traffic)", TARGET_COLOR, "diamond")]
     for name, color, symbol in groups:
@@ -451,7 +547,8 @@ def page_topology(alerts, net):
                       xaxis=dict(visible=False), yaxis=dict(visible=False, scaleanchor="x"))
     st.plotly_chart(fig, width="stretch")
     st.caption(f"{g.number_of_nodes()} hosts, {g.number_of_edges()} connections · "
-               "hover a node for its IP and traffic · node size = number of connections")
+               "hover a node for its IP and traffic · node size = number of connections · "
+               "platform traffic (VM, Azure infrastructure) hidden")
 
 
 # ---------------- render ----------------
@@ -465,6 +562,11 @@ def render():
     auth = load("auth_events", since, sensors)
     net = load("net_events", since, sensors)
 
+    if hide_tests:
+        alerts = alerts[~alerts["src"].isin(TEST_IPS)]
+        auth = auth[~auth["src"].isin(TEST_IPS)]
+        net = net[~net["src"].isin(TEST_IPS)]
+
     if page == "Overview":
         page_overview(alerts, auth, net)
     elif page == "Alerts":
@@ -474,7 +576,8 @@ def render():
     else:
         page_topology(alerts, net)
 
-    st.caption(f"Updated {datetime.now():%H:%M:%S}" + (f" · auto-refresh every {interval}s" if auto else ""))
+    st.caption(f"Updated {datetime.now():%H:%M:%S} {TZ_NAME}"
+               + (f" · auto-refresh every {interval}s" if auto else ""))
 
 
 render()
