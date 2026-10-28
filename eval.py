@@ -65,7 +65,6 @@ def evaluate(name, seed):
     # fresh in-memory database so each run is fully isolated (no demo data mixed in)
     conn = sqlite3.connect(":memory:")
     conn.executescript(db.SCHEMA)
-    engine._last_fired = {}  # reset the engine's cooldown memory between runs
 
     events, truth = build_scenario(seed)
     for kind, row in events:

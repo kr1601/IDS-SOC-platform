@@ -25,18 +25,26 @@ BAD_IPS = {"185.220.101.1", "45.148.10.100", "10.0.0.66"}   # last one = our dem
 BAD_CREDENTIALS = {("root", "toor"), ("root", "123456"), ("admin", "admin")}  # known weak/botnet creds
 BACKDOOR_PORTS = {4444, 31337, 1337, 12345, 5555}           # Metasploit, Back Orifice, NetBus, etc.
 
-_last_fired = {}  # remembers (rule, ip) -> last time we alerted, for the cooldown
+def recently_fired(conn, rule, src):
+    """True if this same rule already fired for this IP within COOLDOWN seconds.
+
+    The cooldown lives in the alerts table itself, so it survives engine restarts.
+    """
+    row = conn.execute(
+        "SELECT MAX(ts) FROM alerts WHERE rule = ? AND src = ?", (rule, src)).fetchone()
+    last = row[0] or 0
+    return db.now() - last < COOLDOWN
 
 
 def fire(conn, rule, severity, src, description):
     """Write an alert — unless we just fired this same one (cooldown)."""
-    key = (rule, src)
-    if db.now() - _last_fired.get(key, 0) < COOLDOWN:
+    if recently_fired(conn, rule, src):
         return
-    _last_fired[key] = db.now()
+    engine_type = "signature" if rule.startswith("Signature") else "behavioral"
     conn.execute(
-        "INSERT INTO alerts (ts, rule, severity, src, description) VALUES (?, ?, ?, ?, ?)",
-        (db.now(), rule, severity, src, description),
+        "INSERT INTO alerts (ts, rule, severity, src, description, sensor, engine) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (db.now(), rule, severity, src, description, db.SENSOR, engine_type),
     )
     conn.commit()
     print(f"[ALERT] {severity.upper():8} {rule}  src={src}  {description}")

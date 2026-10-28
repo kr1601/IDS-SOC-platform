@@ -3,56 +3,105 @@ import os
 import sqlite3
 import time
 
-# The database lives in a 'data' folder next to this file.
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "nsm.db")
 
-# SQL that creates our three tables IF they don't already exist.
+# Which sensor this process is. Set SOC_SENSOR=live on the VM; defaults to local.
+SENSOR = os.environ.get("SOC_SENSOR", "local")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS auth_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts REAL NOT NULL,          -- when it happened (Unix timestamp)
-    src TEXT,                  -- attacker's IP address
-    username TEXT,             -- username they tried
-    password TEXT,             -- password they tried
-    result TEXT                -- 'failed' (the honeypot always fails them)
+    ts REAL NOT NULL,
+    src TEXT,
+    username TEXT,
+    password TEXT,
+    result TEXT,
+    sensor TEXT DEFAULT 'local'      -- local / live / eval
 );
 
 CREATE TABLE IF NOT EXISTS net_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
-    src TEXT, dst TEXT,        -- source and destination IPs
-    dport INTEGER,             -- destination port (what they're probing)
-    proto TEXT,                -- protocol, e.g. TCP
-    flags TEXT                 -- TCP flags, e.g. 'S' for a SYN
+    src TEXT, dst TEXT,
+    dport INTEGER,
+    proto TEXT,
+    flags TEXT,
+    sensor TEXT DEFAULT 'local'
 );
 
 CREATE TABLE IF NOT EXISTS alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
-    rule TEXT,                 -- which detection fired
-    severity TEXT,             -- low / medium / high / critical
-    src TEXT,                  -- the suspicious IP
-    description TEXT           -- human-readable explanation
+    rule TEXT,
+    severity TEXT,                   -- low / medium / high / critical
+    src TEXT,
+    description TEXT,
+    sensor TEXT DEFAULT 'local',
+    engine TEXT,                     -- signature / behavioral / snort
+    dst TEXT,
+    dport INTEGER,
+    sid INTEGER,                     -- Snort rule ID (snort alerts only)
+    status TEXT DEFAULT 'new',       -- new / investigating / closed
+    raw TEXT                         -- original Snort JSON line
 );
+
+CREATE INDEX IF NOT EXISTS idx_auth_ts    ON auth_events(ts);
+CREATE INDEX IF NOT EXISTS idx_auth_src   ON auth_events(src);
+CREATE INDEX IF NOT EXISTS idx_net_ts     ON net_events(ts);
+CREATE INDEX IF NOT EXISTS idx_net_src    ON net_events(src);
+CREATE INDEX IF NOT EXISTS idx_alerts_ts  ON alerts(ts);
+CREATE INDEX IF NOT EXISTS idx_alerts_src ON alerts(src);
 """
 
+# Columns added after the first version. Older databases get these via ALTER TABLE.
+NEW_COLUMNS = {
+    "auth_events": {"sensor": "TEXT DEFAULT 'local'"},
+    "net_events":  {"sensor": "TEXT DEFAULT 'local'"},
+    "alerts": {
+        "sensor": "TEXT DEFAULT 'local'",
+        "engine": "TEXT",
+        "dst": "TEXT",
+        "dport": "INTEGER",
+        "sid": "INTEGER",
+        "status": "TEXT DEFAULT 'new'",
+        "raw": "TEXT",
+    },
+}
 
-def connect():
-    """Open the database (creating the file + tables on first run) and return it."""
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)  # make the 'data' folder
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.executescript(SCHEMA)  # ensure tables exist
+
+def migrate(conn):
+    """Add any missing columns to an existing database without touching its data."""
+    for table, cols in NEW_COLUMNS.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for col, decl in cols.items():
+            if col not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    conn.commit()
+
+
+def connect(path=DB_PATH):
+    """Open the database, create/upgrade tables, and return the connection."""
+    if path != ":memory:":
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=10)
+    conn.execute("PRAGMA journal_mode=WAL")     # readers don't block writers
+    conn.execute("PRAGMA busy_timeout=10000")   # wait up to 10s instead of 'database is locked'
+    migrate_first = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='alerts'").fetchone()
+    if migrate_first:
+        migrate(conn)                           # old DB: add columns before indexes
+    conn.executescript(SCHEMA)
     return conn
 
 
 def now():
-    """Current time as a number, so every component timestamps events the same way."""
     return time.time()
 
 
-# Running this file directly initializes the database and confirms it worked.
 if __name__ == "__main__":
     c = connect()
-    tables = c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     print("Database ready at:", DB_PATH)
-    print("Tables created:", [t[0] for t in tables])
+    for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+        cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+        count = c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        print(f"  {t:12} {count:5} rows  {cols}")

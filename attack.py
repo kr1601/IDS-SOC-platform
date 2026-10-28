@@ -6,6 +6,11 @@ Usage:
   py attack.py scan         # a port scan (writes the network events a sensor would see)
   py attack.py normal       # benign background traffic (context for the topology view)
   py attack.py all          # run everything
+
+Live self-test against YOUR OWN Azure sensor (only ever point this at a host you control):
+  py attack.py bruteforce --target 20.221.228.42 --port 22
+  py attack.py spray      --target 20.221.228.42 --port 22
+  (scan and normal write straight into the local database, so they are local-only)
 """
 import random
 import sys
@@ -15,7 +20,11 @@ import paramiko
 
 import db
 
-TARGET, PORT = "127.0.0.1", 2222
+TARGET, PORT = "127.0.0.1", 2222   # defaults: the honeypot on this machine
+if "--target" in sys.argv:
+    TARGET = sys.argv[sys.argv.index("--target") + 1]
+if "--port" in sys.argv:
+    PORT = int(sys.argv[sys.argv.index("--port") + 1])
 
 
 def try_login(username, password):
@@ -59,8 +68,8 @@ def scan(attacker_ip="10.0.0.66", target_ip="127.0.0.1"):
     ports = random.sample(range(1, 1024), 30)  # 30 different ports = clearly a scan
     for p in ports:
         conn.execute(
-            "INSERT INTO net_events (ts, src, dst, dport, proto, flags) VALUES (?, ?, ?, ?, ?, ?)",
-            (db.now(), attacker_ip, target_ip, p, "TCP", "S"),
+            "INSERT INTO net_events (ts, src, dst, dport, proto, flags, sensor) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (db.now(), attacker_ip, target_ip, p, "TCP", "S", db.SENSOR),
         )
     conn.commit()
     print(f"  wrote {len(ports)} probe events across {len(ports)} ports")
@@ -75,22 +84,25 @@ def normal():
         for _ in range(random.randint(2, 5)):
             port = random.choice([80, 443, 53])  # web + DNS - normal stuff
             conn.execute(
-                "INSERT INTO net_events (ts, src, dst, dport, proto, flags) VALUES (?, ?, ?, ?, ?, ?)",
-                (db.now(), c, "127.0.0.1", port, "TCP", "S"),
+                "INSERT INTO net_events (ts, src, dst, dport, proto, flags, sensor) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (db.now(), c, "127.0.0.1", port, "TCP", "S", db.SENSOR),
             )
     conn.commit()
     print(f"  wrote background traffic from {len(clients)} normal clients")
 
 
 def main():
-    choice = sys.argv[1] if len(sys.argv) > 1 else "all"
+    choice = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else "all"
+    remote = TARGET not in ("127.0.0.1", "localhost")
+    if remote:
+        print(f"[attack] target {TARGET}:{PORT} (remote - login attacks only)")
     if choice in ("bruteforce", "all"):
         bruteforce()
     if choice in ("spray", "all"):
         spray()
-    if choice in ("normal", "all"):
+    if choice in ("normal", "all") and not remote:
         normal()
-    if choice in ("scan", "all"):
+    if choice in ("scan", "all") and not remote:
         scan()
     print("[attack] done")
 

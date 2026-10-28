@@ -13,6 +13,10 @@ import db  # our own db.py from Component 1
 # An SSH server must present a host key. We generate one in memory at startup.
 HOST_KEY = paramiko.RSAKey.generate(2048)
 
+# One connection shared by all attacker threads; the lock stops two threads writing at once.
+DB = db.connect()
+DB_LOCK = threading.Lock()
+
 
 class HoneypotServer(paramiko.ServerInterface):
     """paramiko calls these methods as an SSH client connects and tries to log in."""
@@ -25,12 +29,13 @@ class HoneypotServer(paramiko.ServerInterface):
 
     def check_auth_password(self, username, password):
         # This fires on every login attempt. Record it, then ALWAYS reject.
-        conn = db.connect()
-        conn.execute(
-            "INSERT INTO auth_events (ts, src, username, password, result) VALUES (?, ?, ?, ?, ?)",
-            (db.now(), self.client_ip, username, password, "failed"),
-        )
-        conn.commit()
+        with DB_LOCK:
+            DB.execute(
+                "INSERT INTO auth_events (ts, src, username, password, result, sensor) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (db.now(), self.client_ip, username, password, "failed", db.SENSOR),
+            )
+            DB.commit()
         print(f"[honeypot] attempt from {self.client_ip}:  {username} / {password}")
         return paramiko.AUTH_FAILED  # deny — no one ever gets in
 
@@ -56,7 +61,6 @@ def handle_client(client_sock, addr):
 
 
 def main():
-    db.connect()  # make sure the tables exist
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("0.0.0.0", 2222))   # port 2222 so we don't need admin rights
