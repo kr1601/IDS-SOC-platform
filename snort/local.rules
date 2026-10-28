@@ -1,0 +1,23 @@
+# ---- IDS-SOC-platform custom rules (sid 1000001+) ----
+# Severity model (2026-10-28): each rule sets its own priority, overriding the classtype default.
+#   priority 3 -> LOW     recon and brute force (background noise every public server sees)
+#   priority 2 -> MEDIUM  exploitation attempts (deliberate, but no evidence of success)
+#   HIGH is reserved for engine.py correlation/campaign escalations and priority-1 community rules.
+
+# Brute force: 5+ new connections in 60s from one source
+# NOTE: Snort sniffs eth0 BEFORE the NAT redirect (22 -> 2222), so external attacks are seen
+# on port 22 and trigger 1000002. 1000001 only fires on direct connections to 2222 (closed in the NSG).
+alert tcp any any -> $HOME_NET 2222 (msg:"SOCLAB Honeypot brute force - rapid connections"; flow:to_server; flags:S; detection_filter:track by_src, count 5, seconds 60; classtype:attempted-admin; priority:3; sid:1000001; rev:2;)
+alert tcp any any -> $HOME_NET 22 (msg:"SOCLAB SSH brute force - rapid connections"; flow:to_server; flags:S; detection_filter:track by_src, count 5, seconds 60; classtype:attempted-admin; priority:3; sid:1000002; rev:2;)
+
+# Telnet / IoT botnet probing
+alert tcp any any -> $HOME_NET 23 (msg:"SOCLAB Telnet probe"; flow:to_server; flags:S; classtype:attempted-recon; priority:3; sid:1000003; rev:2;)
+
+# Common web exploitation attempts
+alert http any any -> $HOME_NET any (msg:"SOCLAB Path traversal attempt"; http_uri; content:"../"; classtype:web-application-attack; priority:2; sid:1000004; rev:2;)
+alert http any any -> $HOME_NET any (msg:"SOCLAB .env file probe"; http_uri; content:"/.env",nocase; classtype:attempted-recon; priority:3; sid:1000005; rev:2;)
+alert http any any -> $HOME_NET any (msg:"SOCLAB SQL injection UNION SELECT"; http_uri; content:"union",nocase; content:"select",nocase,distance 0; classtype:web-application-attack; priority:2; sid:1000006; rev:2;)
+alert http any any -> $HOME_NET any (msg:"SOCLAB Shellshock attempt"; http_header; content:"() {"; classtype:attempted-admin; priority:2; sid:1000007; rev:2;)
+
+# Scanner user agents
+alert http any any -> $HOME_NET any (msg:"SOCLAB Scanner UA (zgrab/masscan/nmap)"; http_header; pcre:"/User-Agent:[^\r\n]*(zgrab|masscan|nmap)/i"; classtype:attempted-recon; priority:3; sid:1000008; rev:2;)
