@@ -1,0 +1,71 @@
+==========================================================================
+CICIDS2017 EVALUATION  (Wednesday, 2017-07-05)
+==========================================================================
+Alert files: 1   alerts read: 175832   (unparseable lines skipped: 0)
+Capture span covered by alerts: 08:47:25 to 16:39:02 ADT  (7.9 h)
+
+DETECTION, per attack (ground truth: official CIC attack windows)
+
+  DoS slowloris   09:47-10:10 ADT
+    DETECTED: YES
+    First alert:     10:10:11 ADT  (+1391s from published start)
+    Last alert:      10:10:12 ADT
+    Minute coverage: 0/23 minutes (0%) had at least one alert
+    Alerts:          91, by rule:
+           91  sid 40063 OS-LINUX Linux Kernel Challenge ACK provocation attempt
+
+  DoS Slowhttptest   10:14-10:35 ADT
+    DETECTED: YES
+    First alert:     10:25:57 ADT  (+717s from published start)
+    Last alert:      10:25:58 ADT
+    Minute coverage: 1/21 minutes (5%) had at least one alert
+    Alerts:          81, by rule:
+           81  sid 40063 OS-LINUX Linux Kernel Challenge ACK provocation attempt
+
+  DoS Hulk   10:43-11:00 ADT
+    DETECTED: YES
+    First alert:     10:43:23 ADT  (+23s from published start)
+    Last alert:      11:00:25 ADT
+    Minute coverage: 17/17 minutes (100%) had at least one alert
+    Alerts:          175198, by rule:
+       175198  sid 40063 OS-LINUX Linux Kernel Challenge ACK provocation attempt
+
+  DoS GoldenEye   11:10-11:23 ADT
+    DETECTED: NO
+
+  Heartbleed (port 444)   15:12-15:32 ADT
+    DETECTED: YES
+    First alert:     15:08:34 ADT  (-206s from published start)
+    Last alert:      15:32:34 ADT
+    Minute coverage: 14/20 minutes (70%) had at least one alert
+    Alerts:          149, by rule:
+           53  sid 30788 SERVER-OTHER OpenSSL TLSv1.2 large heartbeat response - possible ssl heartbleed attempt
+           24  sid 29456 PROTOCOL-ICMP Unusual PING detected
+           24  sid 384 PROTOCOL-ICMP PING
+           24  sid 408 PROTOCOL-ICMP Echo Reply
+           21  sid 382 PROTOCOL-ICMP PING Windows
+
+  Attacks detected: 4/5  (80%)
+
+FALSE POSITIVES (alerts on benign background traffic)
+  False-positive alerts: 313   (40 per hour)
+  Alert precision:       99.8%  (175519 of 175832 alerts relate to a real attack)
+
+  Top 15 false-positive rules (tuning candidates):
+   alerts   share  rule
+       60   19.2%  sid 29456  PROTOCOL-ICMP Unusual PING detected
+       52   16.6%  sid 366  PROTOCOL-ICMP PING Unix
+       50   16.0%  sid 368  PROTOCOL-ICMP PING BSDtype
+       29    9.3%  sid 1201  INDICATOR-COMPROMISE 403 Forbidden
+       26    8.3%  sid 895  SERVER-WEBAPP redirect access
+       24    7.7%  sid 408  PROTOCOL-ICMP Echo Reply
+       15    4.8%  sid 1394  INDICATOR-SHELLCODE x86 inc ecx NOOP
+       10    3.2%  sid 384  PROTOCOL-ICMP PING
+        9    2.9%  sid 853  SERVER-WEBAPP wrap access
+        7    2.2%  sid 1560  SERVER-WEBAPP /doc/ access
+        5    1.6%  sid 371  PROTOCOL-ICMP PING Cisco Type.x
+        4    1.3%  sid 23621  INDICATOR-OBFUSCATION known packer routine with secondary obfuscation
+        3    1.0%  sid 648  INDICATOR-SHELLCODE x86 NOOP
+        3    1.0%  sid 1200  INDICATOR-COMPROMISE Invalid URL
+        3    1.0%  sid 1010  SERVER-IIS encoding access
+

@@ -1,0 +1,50 @@
+==========================================================================
+CICIDS2017 EVALUATION  (Tuesday, 2017-07-04)
+==========================================================================
+Alert files: 1   alerts read: 12442   (unparseable lines skipped: 0)
+Capture span covered by alerts: 09:06:23 to 16:55:09 ADT  (7.8 h)
+
+DETECTION, per attack (ground truth: official CIC attack windows)
+
+  FTP-Patator (FTP brute force)   09:20-10:20 ADT
+    DETECTED: YES
+    First alert:     09:19:23 ADT  (-37s from published start)
+    Last alert:      10:20:17 ADT
+    Minute coverage: 60/60 minutes (100%) had at least one alert
+    Alerts:          11917, by rule:
+        11913  sid 491 PROTOCOL-FTP Bad login
+            2  sid 2179 PROTOCOL-FTP PASS format string attempt
+            2  sid 2417 PROTOCOL-FTP format string attempt
+
+  SSH-Patator (SSH brute force)   14:00-15:00 ADT
+    DETECTED: YES
+    First alert:     14:09:01 ADT  (+541s from published start)
+    Last alert:      15:04:04 ADT
+    Minute coverage: 50/60 minutes (83%) had at least one alert
+    Alerts:          55, by rule:
+           55  sid 1000002 SOCLAB SSH brute force - rapid connections
+
+  Attacks detected: 2/2  (100%)
+
+FALSE POSITIVES (alerts on benign background traffic)
+  False-positive alerts: 470   (60 per hour)
+  Alert precision:       96.2%  (11972 of 12442 alerts relate to a real attack)
+
+  Top 15 false-positive rules (tuning candidates):
+   alerts   share  rule
+      323   68.7%  sid 40063  OS-LINUX Linux Kernel Challenge ACK provocation attempt
+       63   13.4%  sid 1201  INDICATOR-COMPROMISE 403 Forbidden
+       18    3.8%  sid 853  SERVER-WEBAPP wrap access
+       15    3.2%  sid 1394  INDICATOR-SHELLCODE x86 inc ecx NOOP
+       14    3.0%  sid 1560  SERVER-WEBAPP /doc/ access
+        9    1.9%  sid 895  SERVER-WEBAPP redirect access
+        6    1.3%  sid 1000002  SOCLAB SSH brute force - rapid connections
+        5    1.1%  sid 1200  INDICATOR-COMPROMISE Invalid URL
+        5    1.1%  sid 23621  INDICATOR-OBFUSCATION known packer routine with secondary obfuscation
+        3    0.6%  sid 648  INDICATOR-SHELLCODE x86 NOOP
+        3    0.6%  sid 1390  INDICATOR-SHELLCODE x86 inc ebx NOOP
+        1    0.2%  sid 553  POLICY-OTHER FTP anonymous login attempt
+        1    0.2%  sid 649  INDICATOR-SHELLCODE x86 setgid 0
+        1    0.2%  sid 529  NETBIOS DCERPC NCACN-IP-TCP srvsvc NetrShareEnum null policy handle attempt
+        1    0.2%  sid 1045  SERVER-IIS Unauthorized IP Access Attempt
+

@@ -1,0 +1,28 @@
+==========================================================================
+CICIDS2017 EVALUATION  (Monday, 2017-07-03)
+==========================================================================
+Alert files: 1   alerts read: 269   (unparseable lines skipped: 0)
+Capture span covered by alerts: 09:03:19 to 16:19:55 ADT  (7.3 h)
+
+FALSE POSITIVES (alerts on benign background traffic)
+  False-positive alerts: 269   (37 per hour)
+  (benign-only day: every alert is a false positive, precision does not apply)
+
+  Top 15 false-positive rules (tuning candidates):
+   alerts   share  rule
+       51   19.0%  sid 1201  INDICATOR-COMPROMISE 403 Forbidden
+       49   18.2%  sid 29456  PROTOCOL-ICMP Unusual PING detected
+       49   18.2%  sid 384  PROTOCOL-ICMP PING
+       36   13.4%  sid 449  PROTOCOL-ICMP Time-To-Live Exceeded in Transit
+       24    8.9%  sid 895  SERVER-WEBAPP redirect access
+       10    3.7%  sid 408  PROTOCOL-ICMP Echo Reply
+        9    3.3%  sid 385  PROTOCOL-ICMP traceroute
+        7    2.6%  sid 1560  SERVER-WEBAPP /doc/ access
+        5    1.9%  sid 1394  INDICATOR-SHELLCODE x86 inc ecx NOOP
+        4    1.5%  sid 382  PROTOCOL-ICMP PING Windows
+        4    1.5%  sid 648  INDICATOR-SHELLCODE x86 NOOP
+        3    1.1%  sid 366  PROTOCOL-ICMP PING Unix
+        3    1.1%  sid 1200  INDICATOR-COMPROMISE Invalid URL
+        3    1.1%  sid 23621  INDICATOR-OBFUSCATION known packer routine with secondary obfuscation
+        2    0.7%  sid 649  INDICATOR-SHELLCODE x86 setgid 0
+

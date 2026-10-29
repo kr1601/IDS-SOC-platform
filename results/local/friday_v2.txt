@@ -1,0 +1,58 @@
+==========================================================================
+CICIDS2017 EVALUATION  (Friday, 2017-07-07)
+==========================================================================
+Alert files: 1   alerts read: 1018   (unparseable lines skipped: 0)
+Capture span covered by alerts: 09:04:51 to 16:36:55 ADT  (7.5 h)
+
+DETECTION, per attack (ground truth: official CIC attack windows)
+
+  Botnet ARES   10:02-11:02 ADT
+    DETECTED: NO
+
+  PortScan (firewall rules on)   13:55-14:36 (12 windows) ADT
+    DETECTED: YES
+    First alert:     13:56:02 ADT  (+62s from published start)
+    Last alert:      14:15:34 ADT
+    Minute coverage: 4/22 minutes (18%) had at least one alert
+    Alerts:          6, by rule:
+            6  sid 1000002 SOCLAB SSH brute force - rapid connections
+
+  PortScan (firewall rules off, 15 nmap scan types)   14:51-15:29 (15 windows) ADT
+    DETECTED: YES
+    First alert:     14:51:02 ADT  (+2s from published start)
+    Last alert:      15:23:52 ADT
+    Minute coverage: 10/25 minutes (40%) had at least one alert
+    Alerts:          731, by rule:
+          160  sid 1000003 SOCLAB Telnet probe
+          160  sid 1418 PROTOCOL-SNMP request tcp
+          160  sid 1421 PROTOCOL-SNMP AgentX/tcp request
+          130  sid 1000001 SOCLAB Honeypot brute force - rapid connections
+           36  sid 29456 PROTOCOL-ICMP Unusual PING detected
+
+  DDoS LOIT   15:56-16:16 ADT
+    DETECTED: NO
+
+  Attacks detected: 2/4  (50%)
+
+FALSE POSITIVES (alerts on benign background traffic)
+  False-positive alerts: 281   (37 per hour)
+  Alert precision:       72.4%  (737 of 1018 alerts relate to a real attack)
+
+  Top 15 false-positive rules (tuning candidates):
+   alerts   share  rule
+       55   19.6%  sid 40063  OS-LINUX Linux Kernel Challenge ACK provocation attempt
+       37   13.2%  sid 1201  INDICATOR-COMPROMISE 403 Forbidden
+       29   10.3%  sid 29456  PROTOCOL-ICMP Unusual PING detected
+       29   10.3%  sid 384  PROTOCOL-ICMP PING
+       29   10.3%  sid 408  PROTOCOL-ICMP Echo Reply
+       25    8.9%  sid 371  PROTOCOL-ICMP PING Cisco Type.x
+       21    7.5%  sid 1560  SERVER-WEBAPP /doc/ access
+       15    5.3%  sid 895  SERVER-WEBAPP redirect access
+       11    3.9%  sid 1394  INDICATOR-SHELLCODE x86 inc ecx NOOP
+        9    3.2%  sid 853  SERVER-WEBAPP wrap access
+        4    1.4%  sid 1200  INDICATOR-COMPROMISE Invalid URL
+        4    1.4%  sid 2410  SERVER-WEBAPP IGeneric Free Shopping Cart page.php access
+        4    1.4%  sid 366  PROTOCOL-ICMP PING Unix
+        3    1.1%  sid 23621  INDICATOR-OBFUSCATION known packer routine with secondary obfuscation
+        3    1.1%  sid 648  INDICATOR-SHELLCODE x86 NOOP
+
