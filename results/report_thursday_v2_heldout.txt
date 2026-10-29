@@ -1,0 +1,79 @@
+==========================================================================
+CICIDS2017 EVALUATION  (Thursday, 2017-07-06)
+==========================================================================
+Alert files: 1   alerts read: 2764   (unparseable lines skipped: 0)
+Capture span covered by alerts: 09:10:19 to 16:58:37 ADT  (7.8 h)
+
+DETECTION, per attack (ground truth: official CIC attack windows)
+
+  Web Attack - Brute Force   09:20-10:00 ADT
+    DETECTED: NO
+
+  Web Attack - XSS   10:15-10:35 ADT
+    DETECTED: NO
+
+  Web Attack - SQL Injection   10:40-10:42 ADT
+    DETECTED: YES
+    First alert:     10:40:22 ADT  (+22s from published start)
+    Last alert:      10:42:50 ADT
+    Minute coverage: 2/2 minutes (100%) had at least one alert
+    Alerts:          8, by rule:
+            8  sid 1000006 SOCLAB SQL injection UNION SELECT
+
+  Infiltration - Metasploit on Win Vista   14:19-14:21, 14:33-14:35 ADT
+    DETECTED: YES
+    First alert:     14:19:02 ADT  (+2s from published start)
+    Last alert:      14:32:48 ADT
+    Minute coverage: 1/4 minutes (25%) had at least one alert
+    Alerts:          6, by rule:
+            4  sid 46983 INDICATOR-COMPROMISE Microsoft cmd.exe banner
+            2  sid 1292 INDICATOR-COMPROMISE directory listing
+
+  Infiltration - Cool disk on MAC   14:53-15:00 ADT
+    DETECTED: NO
+
+  Infiltration - Dropbox download (Vista)   15:04-15:45 ADT
+    DETECTED: YES
+    First alert:     15:04:25 ADT  (+25s from published start)
+    Last alert:      15:05:02 ADT
+    Minute coverage: 2/41 minutes (5%) had at least one alert
+    Alerts:          2, by rule:
+            1  sid 46983 INDICATOR-COMPROMISE Microsoft cmd.exe banner
+            1  sid 1292 INDICATOR-COMPROMISE directory listing
+
+  Infiltration - Vista portscan of internal clients   15:04-15:45 ADT
+    DETECTED: YES
+    First alert:     15:05:15 ADT  (+75s from published start)
+    Last alert:      15:45:28 ADT
+    Minute coverage: 35/41 minutes (85%) had at least one alert
+    Alerts:          2071, by rule:
+          312  sid 1390 INDICATOR-SHELLCODE x86 inc ebx NOOP
+          306  sid 1257 SERVER-OTHER Winnuke attack
+          246  sid 365 PROTOCOL-ICMP PING undefined code
+          246  sid 29456 PROTOCOL-ICMP Unusual PING detected
+          246  sid 384 PROTOCOL-ICMP PING
+
+  Attacks detected: 4/7  (57%)
+
+FALSE POSITIVES (alerts on benign background traffic)
+  False-positive alerts: 677   (87 per hour)
+  Alert precision:       75.5%  (2087 of 2764 alerts relate to a real attack)
+
+  Top 15 false-positive rules (tuning candidates):
+   alerts   share  rule
+      172   25.4%  sid 384  PROTOCOL-ICMP PING
+      164   24.2%  sid 408  PROTOCOL-ICMP Echo Reply
+      126   18.6%  sid 466  PROTOCOL-ICMP L3retriever Ping
+       46    6.8%  sid 29456  PROTOCOL-ICMP Unusual PING detected
+       33    4.9%  sid 382  PROTOCOL-ICMP PING Windows
+       24    3.5%  sid 1201  INDICATOR-COMPROMISE 403 Forbidden
+       14    2.1%  sid 853  SERVER-WEBAPP wrap access
+       14    2.1%  sid 1560  SERVER-WEBAPP /doc/ access
+       13    1.9%  sid 895  SERVER-WEBAPP redirect access
+       10    1.5%  sid 1390  INDICATOR-SHELLCODE x86 inc ebx NOOP
+        8    1.2%  sid 365  PROTOCOL-ICMP PING undefined code
+        8    1.2%  sid 1257  SERVER-OTHER Winnuke attack
+        6    0.9%  sid 648  INDICATOR-SHELLCODE x86 NOOP
+        5    0.7%  sid 366  PROTOCOL-ICMP PING Unix
+        5    0.7%  sid 1000003  SOCLAB Telnet probe
+
