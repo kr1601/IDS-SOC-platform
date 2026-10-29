@@ -148,6 +148,13 @@ def to_local(epoch):
     return pd.Timestamp(epoch, unit="s", tz="UTC").tz_convert(LOCAL_TZ).tz_localize(None)
 
 
+def range_end(times):
+    """Right edge of time charts: now for rolling ranges; the newest event for 'All time'.
+    Without this, old datasets (e.g. CICIDS2017 from 2017) get squashed against an axis
+    that stretches all the way to today."""
+    return to_local(db.now()) if seconds_back else times.max()
+
+
 def time_axis(fig, start, end):
     """Bars one bucket wide, on an x-axis that spans the whole selected range (not just the busy buckets)."""
     width_ms = pd.Timedelta(bucket).total_seconds() * 1000 * 0.85
@@ -231,7 +238,7 @@ def page_overview(alerts, auth, net):
                  color_discrete_map=ENGINE_COLORS, category_orders={"engine": ENGINES},
                  labels={"bucket": "", "alerts": "Alerts", "engine": "Engine"})
     start = to_local(since_epoch()) if seconds_back else t["bucket"].min()
-    st.plotly_chart(style(time_axis(fig, start, to_local(db.now()))), width="stretch")
+    st.plotly_chart(style(time_axis(fig, start, range_end(t["bucket"]))), width="stretch")
 
     left, right = st.columns(2)
     with left:
@@ -435,7 +442,7 @@ def page_investigate(alerts, auth, net):
                      category_orders={"kind": ["login attempt", "network event", "alert"]},
                      labels={"bucket": "", "events": "Events", "kind": ""})
         start = to_local(since_epoch()) if seconds_back else tl["bucket"].min()
-        st.plotly_chart(style(time_axis(fig, start, to_local(db.now())), 260), width="stretch")
+        st.plotly_chart(style(time_axis(fig, start, range_end(tl["bucket"])), 260), width="stretch")
 
     st.subheader("Alerts")
     if ip_alerts.empty:
