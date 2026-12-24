@@ -2,7 +2,7 @@
 
 **Network Security Monitoring & Threat Detection Platform**
 CSCE 5585 Advanced Network Security, University of North Texas, Fall 2026
-Instructor: Dr. Ali Zarafshani · Team: Keerthan Racha, [team member names]
+Instructor: Dr. Ali Zarafshani · Team: Keerthan Racha, Amarnath Pulluru and Naveen Reddy
 
 A working security operations pipeline that watches **two layers** of an internet-facing server, the network (Snort 3) and the host (an SSH honeypot plus a Python behavioral engine), correlates them, and shows the result in a triage dashboard. The same pipeline is evaluated offline against the labeled **CICIDS2017** dataset, so detection and false-alarm rates are measured, not guessed.
 
