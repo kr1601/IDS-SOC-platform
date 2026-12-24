@@ -23,7 +23,8 @@ A working security operations pipeline that watches **two layers** of an interne
 11. [Running locally](#running-locally)
 12. [Design decisions](#design-decisions)
 13. [Limitations and future work](#limitations-and-future-work)
-14. [References](#references)
+14. [Project status](#project-status)
+15. [References](#references)
 
 ---
 
@@ -295,10 +296,63 @@ flowchart LR
 
 Misses were verified: for DDoS LOIT and GoldenEye, no rule fired on the victim at all during the attack windows.
 
+### Live sensor: 81 days on the open internet
+
+The sensor ran on an Azure VM (Ubuntu 24.04, Standard_B2als_v2) from **October 3 to December 24, 2026**, exposed to real internet traffic. All figures below are from the `live` sensor only, taken from the final database snapshot. Demo and CICIDS2017 data are excluded.
+
+| Metric | Value |
+|---|---|
+| Days live | 81 |
+| Login attempts captured by the honeypot | **507,837** (about 6,300 per day) |
+| Unique IPs attempting logins | 3,186 |
+| Alerts raised | **51,696** (about 640 per day) |
+| Unique IPs that triggered alerts | 786 |
+| Network events recorded | 68,949 |
+
+**Alerts by engine and severity**
+
+| Engine | Alerts | Share |
+|---|---|---|
+| Snort 3 | 27,424 | 53% |
+| Behavioral | 21,487 | 42% |
+| Signature | 1,798 | 3% |
+| Correlation | 987 | 2% |
+
+| Severity | Alerts |
+|---|---|
+| High | 11,273 |
+| Medium | 5,545 |
+| Low | 34,878 |
+
+Under the redesigned severity model, two thirds of alerts are LOW (routine background noise), and the 987 correlated alerts, where two independent engines agreed, form the highest-confidence triage queue.
+
+**What attackers tried**
+
+| Username | Attempts | | Password | Attempts |
+|---|---|---|---|---|
+| root | 380,154 (75%) | | 123456 | 9,448 |
+| admin | 17,686 | | 123 | 4,486 |
+| ubuntu | 10,170 | | 1234 | 4,420 |
+| user | 7,479 | | password | 3,026 |
+| debian | 3,984 | | 12345678 | 2,821 |
+| azureuser | 2,797 | | 12345 | 2,717 |
+
+`azureuser` is the default admin account on Azure Linux VMs: attackers were targeting the cloud platform specifically, not only generic Linux names.
+
+**Most active sources**
+
+| Source IP | Login attempts | Alerts |
+|---|---|---|
+| 64.226.108.179 | 87,745 | 8,376 |
+| 178.128.185.168 | 52,792 | 10,977 |
+| 43.247.19.29 | 43,214 | 1,941 |
+
 ### Live sensor findings
 
-- **Coordinated campaign 45.148.10.0/24:** the threat-intel list contained only `.100`; the attackers used five neighbouring addresses. Subnet correlation caught the operation that exact-IP matching missed. The campaign produced 460+ login attempts and **0 network events**: the attackers tried several passwords per connection, staying under Snort's connection-rate rule, so only the host layer saw them.
+- **Coordinated campaign 45.148.10.0/24:** the threat-intel list contained only `.100`; the attackers used six neighbouring addresses. Subnet correlation caught the operation that exact-IP matching missed. By the end of the run the campaign had produced over 4,300 alerts, and its two most active members alone made 10,044 login attempts. It generated almost no network events: the attackers tried several passwords per connection, staying under Snort's connection-rate rule, so mainly the host layer saw them.
 - **Severity redesign:** routine brute force moved from HIGH to LOW; HIGH now means corroborated evidence.
+- **SSH brute force dominates:** three quarters of all login attempts targeted `root`. Disabling root login and password authentication defeats nearly all of this traffic.
+- **The host layer matters:** the behavioral engine raised 42% of all alerts, covering activity that network signatures alone did not describe.
 
 ---
 
@@ -354,7 +408,13 @@ Use Python 3.13. Pre-release builds (for example 3.14 alpha) break the compiled 
 - **Botnet, XSS and web brute force were missed:** extend application-layer rules.
 - **Live network events come from Snort alerts, not raw flows:** port-scan detection only sees scans that trip a rule; flow logging (e.g. Zeek) would close this gap.
 - **ICMP noise found on held-out Monday:** tune it, then validate on a new held-out capture.
-- **More post-tuning live data** for the final report.
+- **Alert lifecycle:** the dashboard supports new / investigating / closed, but all 51,696 live alerts remained `new`. A real triage workflow with time-to-close (MTTR) tracking is the next step toward production SOC use.
+- **Dashboard metric cap:** some Overview metrics are computed from a capped row fetch and display at most 50,000; switch them to `COUNT(*)` queries.
+- **Campaign drill-down:** the Investigate view looks up login attempts and network events by the campaign's /24 label, so it shows 0 for those metrics; aggregate across member IPs instead.
+
+## Project status
+
+The live sensor ran from October 3 to December 24, 2026. The full database (`data/nsm.db`), Snort configuration, logs and service files were backed up before the Azure for Students subscription ended. Because the VM is fully provisioned by `setup_live_vm.sh` and deployed from Git, the sensor can be rebuilt on any Ubuntu 22.04/24.04 host.
 
 ## References
 

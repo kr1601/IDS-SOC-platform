@@ -54,3 +54,6 @@ __pycache__/
 *.log
 
 Claude outputs/
+
+ids-backup.tar.gz
+ids-backup/
