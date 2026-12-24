@@ -414,7 +414,7 @@ Use Python 3.13. Pre-release builds (for example 3.14 alpha) break the compiled 
 
 ## Project status
 
-The live sensor ran from October 3 to December 24, 2026. The full database (`data/nsm.db`), Snort configuration, logs and service files were backed up before the Azure for Students subscription ended. Because the VM is fully provisioned by `setup_live_vm.sh` and deployed from Git, the sensor can be rebuilt on any Ubuntu 22.04/24.04 host.
+The live sensor ran from October 3 to December 24, 2026. The full database (`data/nsm.db`), Snort configuration, logs and service files were backed up ahead of the Azure for Students subscription expiring. Because the VM is fully provisioned by `setup_live_vm.sh` and deployed from Git, the sensor can be rebuilt on any Ubuntu 22.04/24.04 host.
 
 ## References
 
